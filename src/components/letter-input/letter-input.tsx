@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId } from "react";
 import { de } from "@/i18n/de";
 import { exceedsLetterLimit, MAX_LETTER_LENGTH } from "@/lib/letter-text";
 
@@ -8,8 +8,12 @@ const numberFormat = new Intl.NumberFormat("de-DE");
 const maxLength = numberFormat.format(MAX_LETTER_LENGTH);
 const strings = de.letterInput;
 
-export function LetterInput() {
-  const [text, setText] = useState("");
+interface LetterInputProps {
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+}
+
+export function LetterInput({ value: text, onChange }: LetterInputProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   const counterId = `${id}-counter`;
@@ -34,7 +38,7 @@ export function LetterInput() {
         id={id}
         value={text}
         onChange={(event) => {
-          setText(event.target.value);
+          onChange(event.target.value);
         }}
         rows={12}
         spellCheck={false}

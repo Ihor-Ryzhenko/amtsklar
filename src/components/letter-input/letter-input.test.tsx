@@ -1,7 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, test } from "vitest";
 import { MAX_LETTER_LENGTH } from "@/lib/letter-text";
 import { LetterInput } from "./letter-input";
+
+function Harness() {
+  const [text, setText] = useState("");
+  return <LetterInput value={text} onChange={setText} />;
+}
 
 const tooLongMessage = /länger als 20\.000 Zeichen/;
 
@@ -15,7 +21,7 @@ function getField(): HTMLTextAreaElement {
 
 describe("LetterInput", () => {
   test("counts characters as the user types", () => {
-    render(<LetterInput />);
+    render(<Harness />);
     expect(screen.getByText("0 von 20.000 Zeichen")).toBeDefined();
 
     fireEvent.change(getField(), { target: { value: "Sehr geehrte" } });
@@ -24,7 +30,7 @@ describe("LetterInput", () => {
   });
 
   test("accepts text exactly at the limit", () => {
-    render(<LetterInput />);
+    render(<Harness />);
 
     fireEvent.change(getField(), {
       target: { value: "a".repeat(MAX_LETTER_LENGTH) },
@@ -35,7 +41,7 @@ describe("LetterInput", () => {
   });
 
   test("keeps text over the limit uncut and flags it", () => {
-    render(<LetterInput />);
+    render(<Harness />);
     const value = "a".repeat(MAX_LETTER_LENGTH + 1);
 
     fireEvent.change(getField(), { target: { value } });
@@ -52,7 +58,7 @@ describe("LetterInput", () => {
   });
 
   test("clears the error once the text is short enough again", () => {
-    render(<LetterInput />);
+    render(<Harness />);
     fireEvent.change(getField(), {
       target: { value: "a".repeat(MAX_LETTER_LENGTH + 1) },
     });
@@ -66,7 +72,7 @@ describe("LetterInput", () => {
   });
 
   test("turns off browser spell checking", () => {
-    render(<LetterInput />);
+    render(<Harness />);
 
     expect(getField().getAttribute("spellcheck")).toBe("false");
   });

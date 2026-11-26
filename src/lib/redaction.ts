@@ -21,7 +21,9 @@ export type SensitiveKind =
   | "insuranceNo"
   | "taxId"
   | "name"
-  | "address";
+  | "address"
+  /** A word or phrase the user hid in the preview. */
+  | "hidden";
 
 export interface SensitiveMatch {
   readonly start: number;
@@ -42,6 +44,19 @@ export interface Redaction {
   readonly text: string;
   /** Placeholder → original text, for `restore`. */
   readonly originals: ReadonlyMap<string, string>;
+  /** The placeholder of each match, in text order. */
+  readonly placeholders: readonly string[];
+}
+
+/**
+ * What the user changed in the preview. Both lists hold values, not positions, so the
+ * choices still apply after the user goes back and edits the letter.
+ */
+export interface Choices {
+  /** Words and phrases to hide wherever they occur. */
+  readonly hidden: readonly string[];
+  /** Values the rules found that the user chose to send after all. */
+  readonly revealed: readonly { kind: SensitiveKind; value: string }[];
 }
 
 const LABELS: Record<SensitiveKind, string> = {
@@ -56,6 +71,7 @@ const LABELS: Record<SensitiveKind, string> = {
   taxId: "TAX_ID",
   name: "NAME",
   address: "ADDRESS",
+  hidden: "HIDDEN",
 };
 
 // Decides between overlapping matches of equal length: the earlier kind wins. Anchored
@@ -72,6 +88,7 @@ const PRIORITY: readonly SensitiveKind[] = [
   "caseNo",
   "name",
   "address",
+  "hidden",
   "phone",
 ];
 
@@ -234,6 +251,41 @@ export function findSensitive(text: string): SensitiveMatch[] {
 }
 
 /**
+ * Applies the user's choices to the matches of `findSensitive`: revealed values are
+ * dropped, every occurrence of a hidden phrase is added.
+ */
+export function applyChoices(
+  text: string,
+  matches: readonly SensitiveMatch[],
+  choices: Choices,
+): SensitiveMatch[] {
+  const kept = matches.filter((match) => {
+    const value = text.slice(match.start, match.end);
+    return !choices.revealed.some(
+      (revealed) => revealed.kind === match.kind && revealed.value === value,
+    );
+  });
+  return resolveOverlaps([
+    ...kept,
+    ...choices.hidden.flatMap((phrase) => findPhrase(text, phrase)),
+  ]);
+}
+
+/**
+ * Every occurrence of `phrase` as whole words, in any case and umlaut spelling: hiding
+ * "Anna" hides "ANNA" but not "Annahme".
+ */
+export function findPhrase(text: string, phrase: string): SensitiveMatch[] {
+  const trimmed = phrase.trim();
+  if (trimmed === "") return [];
+  const pattern = new RegExp(
+    `${NOT_WORD_BEFORE}${flexible(trimmed)}${NOT_WORD_AFTER}`,
+    "giu",
+  );
+  return findAll(text, pattern, "hidden");
+}
+
+/**
  * Replaces each match with a placeholder. Equal values of one kind share a placeholder,
  * so the model sees that the same IBAN appears twice.
  */
@@ -245,6 +297,7 @@ export function redact(
   const labels = new Map<string, string>();
   const originals = new Map<string, string>();
   const counters = new Map<SensitiveKind, number>();
+  const placeholders: string[] = [];
   let result = "";
   let cursor = 0;
 
@@ -262,11 +315,12 @@ export function redact(
       labels.set(key, label);
       originals.set(label, value);
     }
+    placeholders.push(label);
     result += text.slice(cursor, match.start) + label;
     cursor = match.end;
   }
 
-  return { text: result + text.slice(cursor), originals };
+  return { text: result + text.slice(cursor), originals, placeholders };
 }
 
 /** Fills placeholders back in. A placeholder the model invented stays as it is. */

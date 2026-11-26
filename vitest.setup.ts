@@ -5,3 +5,16 @@ import { afterEach } from "vitest";
 afterEach(() => {
   cleanup();
 });
+
+// jsdom has <dialog> without showModal and close. These stand-ins toggle `open` and fire
+// "close" as browsers do; the e2e tests run against the real ones.
+HTMLDialogElement.prototype.showModal = function showModal(
+  this: HTMLDialogElement,
+) {
+  this.setAttribute("open", "");
+};
+HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+  if (!this.hasAttribute("open")) return;
+  this.removeAttribute("open");
+  this.dispatchEvent(new Event("close"));
+};

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
+  applyChoices,
+  findPhrase,
   findSensitive,
   redact,
   restore,
@@ -450,6 +452,79 @@ describe("overlapping matches", () => {
 
   test("a case number wins over a phone match of the same length", () => {
     expect(found("Az. 0815/4711")).toEqual([["caseNo", "0815/4711"]]);
+  });
+});
+
+describe("user choices", () => {
+  const text =
+    "Sehr geehrter Herr Mustermann,\nTel. 030 1234567, Tel. 030 1234567, Lukas und LUKAS, Annahme";
+
+  function chosen(
+    hidden: string[],
+    revealed: { kind: SensitiveKind; value: string }[],
+  ): [SensitiveKind, string][] {
+    return applyChoices(text, findSensitive(text), { hidden, revealed }).map(
+      (match) => [match.kind, text.slice(match.start, match.end)],
+    );
+  }
+
+  test("hides every occurrence of a phrase as whole words in any case", () => {
+    expect(chosen(["lukas"], []).filter(([kind]) => kind === "hidden")).toEqual(
+      [
+        ["hidden", "Lukas"],
+        ["hidden", "LUKAS"],
+      ],
+    );
+  });
+
+  test("reveals every occurrence of a value and nothing else", () => {
+    expect(chosen([], [{ kind: "phone", value: "030 1234567" }])).toEqual([
+      ["name", "Mustermann"],
+    ]);
+  });
+
+  test("a revealed value of one kind stays redacted as another kind", () => {
+    expect(chosen([], [{ kind: "phone", value: "Mustermann" }])).toEqual([
+      ["name", "Mustermann"],
+      ["phone", "030 1234567"],
+      ["phone", "030 1234567"],
+    ]);
+  });
+
+  test("hiding a phrase covers a revealed value again", () => {
+    expect(
+      chosen(["Tel. 030 1234567"], [{ kind: "phone", value: "030 1234567" }]),
+    ).toEqual([
+      ["name", "Mustermann"],
+      ["hidden", "Tel. 030 1234567"],
+      ["hidden", "Tel. 030 1234567"],
+    ]);
+  });
+
+  test("finds a phrase in either umlaut spelling and ignores blank phrases", () => {
+    expect(
+      findPhrase("Jürgen, Juergen", "jürgen").map((match) => match.start),
+    ).toEqual([0, 8]);
+    expect(findPhrase("Jürgen", "  ")).toEqual([]);
+  });
+
+  test("hidden words get their own placeholders", () => {
+    const matches = applyChoices(text, findSensitive(text), {
+      hidden: ["Lukas", "Annahme"],
+      revealed: [],
+    });
+    const { text: redacted, placeholders } = redact(text, matches);
+    expect(redacted).toBe(
+      "Sehr geehrter Herr [NAME_1],\nTel. [PHONE_1], Tel. [PHONE_1], [HIDDEN_1] und [HIDDEN_2], [HIDDEN_3]",
+    );
+    expect(placeholders).toEqual([
+      "[NAME_1]",
+      "[PHONE_1]",
+      "[PHONE_1]",
+      "[HIDDEN_1]",
+      "[HIDDEN_2]",
+      "[HIDDEN_3]",
+    ]);
   });
 });
 
