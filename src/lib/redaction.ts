@@ -4,7 +4,7 @@
  * Rules find structured identifiers (IBAN, e-mail, phone, birth date, case and customer
  * numbers). The recipient's name and address are read from the address block and the
  * salutation and then searched for in the whole letter, so the user does not have to
- * type them in. There is no machine recognition of names, and these heuristics miss
+ * type them in; so are relatives listed with the recipient's surname. There is no machine recognition of names, and these heuristics miss
  * some letters, which is why the preview also lets the user hide words by hand.
  * Each distinct value becomes a numbered placeholder such as `[IBAN_1]`; placeholders in
  * the model's answer are filled back in here, in the browser, and nowhere else.
@@ -236,12 +236,18 @@ const REGEX_SYNTAX = /[\\^$.*+?()[\]{}|/]/g;
 
 export function findSensitive(text: string): SensitiveMatch[] {
   const blocks = findAddressBlocks(text);
-  const profiles = [...blocks.profiles, ...findSalutationNames(text)];
+  const recipients = [...blocks.profiles, ...findSalutationNames(text)];
+  const relatives = findRelatives(
+    text,
+    recipients.map((profile) => profile.lastName),
+  );
+  const profiles = [...recipients, ...relatives.profiles];
   return resolveOverlaps([
     ...findIbans(text),
     ...findAll(text, EMAIL, "email"),
     ...findPhones(text),
     ...findBirthDates(text),
+    ...relatives.birthDates,
     ...findAnchoredIdentifiers(text),
     ...FORMATS.flatMap(([kind, pattern]) => findAll(text, pattern, kind)),
     ...findTaxIds(text),
@@ -370,6 +376,11 @@ const STREET_PREPOSITION =
   /^(?:Am|Im|An|Auf|In|Zum|Zur|Unter|Hinter|Vor|Beim|Über)$/u;
 const STREET_ARTICLE = /^(?:der|den|dem|des)$/u;
 const MAX_STREET_WORDS = 5;
+// A house number with text after it: the authority's column joined to the street line.
+const LEADING_HOUSE_NUMBER = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])\d{1,3}(?:${SPACE}?[a-zA-Z])?(?:${SPACE}?[-/]${SPACE}?\d{1,3}(?:${SPACE}?[a-zA-Z])?)?(?=${SPACE})`,
+  "u",
+);
 
 const SALUTATION = new RegExp(
   String.raw`(?<!\p{L})(?:sehr${SPACE}+geehrte[rn]?|guten${SPACE}+tag|liebe[rn]?|hallo)(?!\p{L})`,
@@ -430,6 +441,102 @@ const ORGANISATION_SUFFIXES = [
   "stelle",
   "stadt",
 ] as const;
+// Labels from the authority's column, which OCR and PDF copying join to the lines of the
+// address block: "Rita Muster   Ihr Zeichen: 101". A name stops before them.
+const FIELD_LABEL_WORDS: ReadonlySet<string> = new Set(
+  [
+    "Ihr",
+    "Ihre",
+    "Unser",
+    "Unsere",
+    "Mein",
+    "Meine",
+    "Zeichen",
+    "Nachricht",
+    "Datum",
+    "Name",
+    "Familienname",
+    "Vorname",
+    "Nachname",
+    "Geburtsname",
+    "Geburtsdatum",
+    "Telefon",
+    "Telefax",
+    "Fax",
+    "E-Mail",
+    "Durchwahl",
+    "Zimmer",
+    "Sprechzeiten",
+    "Öffnungszeiten",
+    "Nummer",
+    "BG",
+    "Aktenzeichen",
+    "Geschäftszeichen",
+    "Kundennummer",
+    "Bearbeiter",
+    "Bearbeiterin",
+    "Sachbearbeiter",
+    "Sachbearbeiterin",
+    "Ansprechpartner",
+    "Ansprechpartnerin",
+    "Auskunft",
+    "Hausanschrift",
+    "Dienstgebäude",
+    "Bankverbindung",
+  ].map((word) => word.toLowerCase()),
+);
+// Words that introduce a relative's first name before the surname: "Ihr Sohn Jan Muster".
+// Without one, a capitalised word before the surname is usually a noun, as in
+// "Bedarfsgemeinschaft Muster".
+const RELATION_WORDS = [
+  "Ihr Sohn Jan Muster",
+  "Die Antragstellerin Muster",
+  "Sohn",
+  "Tochter",
+  "Kind",
+  "Kinder",
+  "Ehemann",
+  "Ehefrau",
+  "Ehegatte",
+  "Ehegattin",
+  "Partner",
+  "Partnerin",
+  "Lebenspartner",
+  "Lebenspartnerin",
+  "Lebensgefährte",
+  "Lebensgefährtin",
+  "Mutter",
+  "Vater",
+  "Eltern",
+  "Bruder",
+  "Schwester",
+  "Enkel",
+  "Enkelin",
+  "Stiefsohn",
+  "Stieftochter",
+  "Pflegekind",
+  "Antragsteller",
+  "Antragstellerin",
+  "Mitglied",
+] as const;
+const RELATION_WORD_SET: ReadonlySet<string> = new Set(
+  RELATION_WORDS.map((word) => word.toLowerCase()),
+);
+const FIRST_NAME_INTRODUCER = [...PERSONAL_FORMS, ...RELATION_WORDS].join("|");
+const NAME_RUN = String.raw`[\p{L}'’]+(?:-[\p{L}'’]+)*(?:${SPACE}+[\p{L}'’]+(?:-[\p{L}'’]+)*)?`;
+// OCR leaves dashes and underscores before table rows: "— Muster Jan 13.05.1988".
+const ROW_START = /^[^\p{L}\p{N}]*/u;
+const ROW_DATE = new RegExp(
+  String.raw`${NOT_WORD_BEFORE}${DATE}${SPACE}*$`,
+  "u",
+);
+// Rows count only below a header that names birth dates. Elsewhere a line with a surname
+// and a date may be the name line with the letter date joined to it, or a noun before
+// the surname: "Bedarfsgemeinschaft Muster".
+const BIRTH_KEYWORD = new RegExp(
+  String.raw`${NOT_WORD_BEFORE}(?:geb\.|geboren|Geburtsdatum|Geb\.-?Datum)`,
+  "iu",
+);
 // A surname such as "Mai" would otherwise redact "1. Mai 2026", which may be the deadline.
 const CALENDAR_WORDS: ReadonlySet<string> = new Set(
   [
@@ -734,25 +841,25 @@ function findAddressBlocks(text: string): {
     });
 
     if (streetLine === undefined) continue;
-    const parts = splitParts(text, streetLine);
-    const streetPart = parts.at(-1);
-    if (streetPart === undefined) continue;
-    const street = splitStreet(text.slice(streetPart.start, streetPart.end));
-    if (street === undefined) continue;
-    const streetStart = streetPart.start + street.start;
-    addresses.push({
-      start: streetStart,
-      end: streetPart.end,
-      kind: "address",
-    });
-
-    const namePart = parts.at(-2);
+    const found = findStreetPart(text, splitParts(text, streetLine));
+    if (found === undefined) continue;
+    const { streetPart, street, namePart, joined } = found;
     let persons = street.persons;
     if (persons.length === 0) {
       persons = namePart
         ? parsePersons(text.slice(namePart.start, namePart.end))
         : personsAbove(text, streetLine.start);
     }
+    // A street read from the start of a longer line needs a name with it, or any sentence
+    // above a postal code would do: "Seit 15 Jahren wohnen Sie in".
+    if (joined && persons.length === 0) continue;
+
+    const streetStart = streetPart.start + street.start;
+    addresses.push({
+      start: streetStart,
+      end: streetPart.end,
+      kind: "address",
+    });
     for (const person of persons) {
       profiles.push({
         ...person,
@@ -772,19 +879,186 @@ function findSalutationNames(text: string): Profile[] {
     const from = match.index + match[0].length;
     const lineEnd = text.indexOf("\n", from);
     const rest = text.slice(from, lineEnd === -1 ? text.length : lineEnd);
-    const words: string[] = [];
-    for (const word of rest.split(/[,!:]/)[0]?.split(/\s+/) ?? []) {
-      if (word === "") continue;
-      if (!isNameToken(word)) break;
-      words.push(word);
-    }
-    while (words.length > 0 && CONJUNCTION.test(words.at(-1) ?? "")) {
-      words.pop();
-    }
-    return parsePersons(words.join(" "), { requireForm: true }).map(
-      (person) => ({ ...person, street: "", postalCode: "", city: "" }),
-    );
+    return parsePersons(leadingNameWords(rest.split(/[,!:]/)[0] ?? ""), {
+      requireForm: true,
+    }).map((person) => ({ ...person, street: "", postalCode: "", city: "" }));
   });
+}
+
+/**
+ * People with a recipient's surname: rows of a household table ("Muster Erika
+ * 07.08.1981", the date being the birth date) and first names between a form or a
+ * relation word and the surname ("Ihr Sohn Jan Muster"). Their first names are then
+ * searched for in the whole letter.
+ */
+function findRelatives(
+  text: string,
+  lastNames: readonly string[],
+): { profiles: Profile[]; birthDates: SensitiveMatch[] } {
+  const surnames = new Map<string, string>();
+  for (const name of lastNames) {
+    const trimmed = name.trim();
+    if (trimmed.length >= MIN_NAME_PART_LENGTH && !/\s/.test(trimmed)) {
+      surnames.set(trimmed.toLowerCase(), trimmed);
+    }
+  }
+  const profiles: Profile[] = [];
+  const birthDates: SensitiveMatch[] = [];
+  const addPerson = (firstName: string, lastName: string) => {
+    profiles.push({
+      firstName,
+      lastName,
+      street: "",
+      postalCode: "",
+      city: "",
+    });
+  };
+
+  const patterns = Array.from(surnames.values(), (surname) => ({
+    surname,
+    exact: new RegExp(`^${flexible(surname)}$`, "iu"),
+    // The words are checked for capitals in code: `\p{Lu}` ignores case under "i".
+    introduced: new RegExp(
+      String.raw`${NOT_WORD_BEFORE}(?:${FIRST_NAME_INTRODUCER})(?:${SPACE}+(?:Dr|Prof)\.)*${SPACE}+(${NAME_RUN})${SPACE}+${flexible(surname)}${NOT_WORD_AFTER}`,
+      "giu",
+    ),
+  }));
+  if (patterns.length === 0) return { profiles, birthDates };
+  const surnameOf = (word: string) =>
+    patterns.find((pattern) => pattern.exact.test(word))?.surname;
+  const birthKeyword = BIRTH_KEYWORD.exec(text)?.index ?? text.length;
+
+  for (const line of text.matchAll(/[^\n]+/g)) {
+    if (line.index <= birthKeyword) continue;
+    const row = parseRelativeRow(line[0], surnameOf);
+    if (row === undefined) continue;
+    if (row.firstNames.length > 0) {
+      addPerson(row.firstNames.join(" "), row.surname);
+    }
+    birthDates.push({
+      start: line.index + row.date.start,
+      end: line.index + row.date.end,
+      kind: "birthDate",
+    });
+  }
+
+  for (const { surname, introduced } of patterns) {
+    for (const [, run] of text.matchAll(introduced)) {
+      const words = run.split(/\s+/);
+      if (words.every(isFirstNameWord)) addPerson(words.join(" "), surname);
+    }
+  }
+
+  return { profiles, birthDates };
+}
+
+/**
+ * Reads a line made of a known surname, first names and a date at the end. Any other
+ * word makes it no table row, so "Frau Muster, Ihr Antrag vom 01.10.2006" keeps its date.
+ */
+function parseRelativeRow(
+  line: string,
+  surnameOf: (word: string) => string | undefined,
+): { surname: string; firstNames: string[]; date: Span } | undefined {
+  const from = ROW_START.exec(line)?.[0].length ?? 0;
+  const dateMatch = ROW_DATE.exec(line);
+  if (dateMatch === null) return undefined;
+  const date = {
+    start: dateMatch.index,
+    end: dateMatch.index + dateMatch[0].trimEnd().length,
+  };
+
+  let surname: string | undefined;
+  const firstNames: string[] = [];
+  for (const [word] of line.slice(from, date.start).matchAll(/[^\s,]+/g)) {
+    const known = surnameOf(word);
+    if (known !== undefined) {
+      surname = known;
+    } else if (
+      PERSONAL_FORMS.has(word) ||
+      ACADEMIC_TITLE.test(word) ||
+      RELATION_WORD_SET.has(word.toLowerCase())
+    ) {
+      continue;
+    } else if (isFirstNameWord(word)) {
+      firstNames.push(word);
+    } else {
+      return undefined;
+    }
+  }
+
+  if (surname === undefined || firstNames.length > MAX_NAME_WORDS) {
+    return undefined;
+  }
+  return { surname, firstNames, date };
+}
+
+function isFirstNameWord(word: string): boolean {
+  const lower = word.toLowerCase();
+  return (
+    NAME_WORD.test(word) &&
+    !PERSONAL_FORMS.has(word) &&
+    !COLLECTIVE_FORMS.has(word) &&
+    !RELATION_WORD_SET.has(lower) &&
+    !FIELD_LABEL_WORDS.has(lower) &&
+    !CALENDAR_WORDS.has(lower) &&
+    !isOrganisationWord(word)
+  );
+}
+
+/**
+ * The street part of a line: the last part between separators, as in "Anna Muster,
+ * Lindenstraße 5"; failing that, the start of the first part, where the authority's
+ * column is joined to the street ("Birkenallee 3 Zimmer 2.14").
+ */
+function findStreetPart(
+  text: string,
+  parts: readonly Span[],
+):
+  | {
+      streetPart: Span;
+      street: { start: number; persons: Person[] };
+      namePart?: Span;
+      /** The street was read from the start of a line with more text after it. */
+      joined: boolean;
+    }
+  | undefined {
+  const last = parts.at(-1);
+  if (last === undefined) return undefined;
+  const street = splitStreet(text.slice(last.start, last.end));
+  if (street !== undefined) {
+    return { streetPart: last, street, namePart: parts.at(-2), joined: false };
+  }
+
+  const first = parts[0];
+  const content = text.slice(first.start, first.end);
+  const houseNumber = LEADING_HOUSE_NUMBER.exec(content);
+  if (!houseNumber) return undefined;
+  const end = houseNumber.index + houseNumber[0].length;
+  const leading = splitStreet(content.slice(0, end));
+  if (leading === undefined) return undefined;
+  return {
+    streetPart: { start: first.start, end: first.start + end },
+    street: leading,
+    joined: true,
+  };
+}
+
+/**
+ * Name words at the start of a line, up to the first word that is no name or is a label
+ * of the authority's column.
+ */
+function leadingNameWords(line: string): string {
+  const words: string[] = [];
+  for (const word of line.split(/\s+/)) {
+    if (word === "") continue;
+    if (!isNameToken(word) || FIELD_LABEL_WORDS.has(word.toLowerCase())) break;
+    words.push(word);
+  }
+  while (words.length > 0 && CONJUNCTION.test(words.at(-1) ?? "")) {
+    words.pop();
+  }
+  return words.join(" ");
 }
 
 /**
@@ -832,16 +1106,22 @@ function splitStreet(
 
 /**
  * The name on the line above the street; "Frau" or "Herrn" may stand on a line of its
- * own above that.
+ * own above that. Either line may carry the authority's column after it.
  */
 function personsAbove(text: string, lineStart: number): Person[] {
   const nameLine = previousLine(text, lineStart);
   if (nameLine === undefined) return [];
   const formLine = previousLine(text, nameLine.start);
-  const formAbove =
-    formLine !== undefined &&
-    PERSONAL_FORMS.has(text.slice(formLine.start, formLine.end).trim());
-  return parsePersons(text.slice(nameLine.start, nameLine.end), { formAbove });
+  const formWord =
+    formLine === undefined
+      ? ""
+      : (text.slice(formLine.start, formLine.end).trim().split(/\s+/)[0] ?? "");
+  const formAbove = PERSONAL_FORMS.has(formWord);
+  const nameText = text.slice(nameLine.start, nameLine.end);
+  const persons = parsePersons(nameText, { formAbove });
+  return persons.length > 0
+    ? persons
+    : parsePersons(leadingNameWords(nameText), { formAbove });
 }
 
 /**
