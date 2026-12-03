@@ -4,8 +4,9 @@
  * Rules find structured identifiers (IBAN, e-mail, phone, birth date, case and customer
  * numbers). The recipient's name and address are read from the address block and the
  * salutation and then searched for in the whole letter, so the user does not have to
- * type them in; so are relatives listed with the recipient's surname. There is no machine recognition of names, and these heuristics miss
- * some letters, which is why the preview also lets the user hide words by hand.
+ * type them in. Relatives listed with the recipient's surname are searched for too.
+ * There is no machine recognition of names, and these heuristics miss some letters,
+ * which is why the preview also lets the user hide words by hand.
  * Each distinct value becomes a numbered placeholder such as `[IBAN_1]`; placeholders in
  * the model's answer are filled back in here, in the browser, and nowhere else.
  */
@@ -489,8 +490,6 @@ const FIELD_LABEL_WORDS: ReadonlySet<string> = new Set(
 // Without one, a capitalised word before the surname is usually a noun, as in
 // "Bedarfsgemeinschaft Muster".
 const RELATION_WORDS = [
-  "Ihr Sohn Jan Muster",
-  "Die Antragstellerin Muster",
   "Sohn",
   "Tochter",
   "Kind",
