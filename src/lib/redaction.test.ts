@@ -392,6 +392,156 @@ describe("recipient in the salutation", () => {
   });
 });
 
+// OCR and PDF copying join the authority's column to the lines of the address block.
+describe("address block joined to the authority's column", () => {
+  test("reads the name and the street from the start of joined lines", () => {
+    const block = [
+      "Frau Sachgebiet 23",
+      "Ewa Nowak ~ Auskunft erteilt: Herr Lehmann",
+      "Birkenallee 3 Zimmer 2.14",
+      "54321 Beispielhausen",
+    ].join("\n");
+
+    expect(found(block)).toEqual([
+      ["name", "Ewa Nowak"],
+      ["address", "Birkenallee 3"],
+      ["address", "54321 Beispielhausen"],
+    ]);
+    expect(foundAfter(block, "Ewa Nowak, Birkenallee 3")).toEqual([
+      ["name", "Ewa Nowak"],
+      ["address", "Birkenallee 3"],
+    ]);
+  });
+
+  test("stops the name at a label of the authority's column", () => {
+    const block =
+      "Frau\nEwa Nowak Unsere Nachricht vom 02.01.2027\nBirkenallee 3\n54321 Beispielhausen";
+
+    expect(foundOf(block, "name")).toEqual(["Ewa Nowak"]);
+    expect(foundAfter(block, "Unsere Nachricht, Ewa")).toEqual([
+      ["name", "Ewa"],
+    ]);
+  });
+
+  test("takes a single word for a surname under a joined form line", () => {
+    const block =
+      "Frau Sachgebiet 23\nNowak ~ Zimmer 2.14\nBirkenallee 3 Auskunft erteilt\n54321 Beispielhausen";
+
+    expect(foundOf(block, "name")).toEqual(["Nowak"]);
+  });
+
+  test("does not take a sentence above a postal code for a street", () => {
+    expect(found("Seit 15 Jahren wohnen Sie in\n12345 Musterstadt")).toEqual([
+      ["address", "12345 Musterstadt"],
+    ]);
+  });
+});
+
+describe("relatives with the recipient's surname", () => {
+  test("redacts first names and birth dates in a household table", () => {
+    const table = [
+      "Name, Vorname, geb. am",
+      "",
+      "Mustermann Erika 07.08.1981",
+      "~ Mustermann Paul 21.02.2010",
+      "| Mustermann, Lena Marie 30.09.2013",
+    ].join("\n");
+
+    expect(foundAfter(BLOCK, table)).toEqual([
+      ["name", "Mustermann"],
+      ["name", "Erika"],
+      ["birthDate", "07.08.1981"],
+      ["name", "Mustermann"],
+      ["name", "Paul"],
+      ["birthDate", "21.02.2010"],
+      ["name", "Mustermann, Lena Marie"],
+      ["birthDate", "30.09.2013"],
+    ]);
+    expect(
+      foundAfter(BLOCK, `${table}\nErika, Paul und Lena`).slice(-3),
+    ).toEqual([
+      ["name", "Erika"],
+      ["name", "Paul"],
+      ["name", "Lena"],
+    ]);
+  });
+
+  // Without the header, the date may be the letter date joined to the name line.
+  test("leaves rows alone without a birth date header", () => {
+    expect(foundAfter(BLOCK, "Mustermann Erika 07.08.1981")).toEqual([
+      ["name", "Mustermann"],
+    ]);
+  });
+
+  test("does not take a sentence that mentions a birth for a header", () => {
+    expect(
+      foundAfter(
+        BLOCK,
+        "Bitte reichen Sie die Urkunde nach, falls Ihr Kind im Ausland geboren ist.\nMustermann Erika 15.01.2027",
+      ),
+    ).toEqual([["name", "Mustermann"]]);
+    expect(
+      foundAfter(
+        BLOCK,
+        "Ihre Tochter, geb. 03.04.2015\nMustermann Erika 15.01.2027",
+      ),
+    ).toEqual([
+      ["birthDate", "03.04.2015"],
+      ["name", "Mustermann"],
+    ]);
+  });
+
+  test("ends the table at the first line that is no row", () => {
+    expect(
+      foundAfter(
+        BLOCK,
+        "Name, Vorname, geb. am\nMustermann Paul 21.02.2010\nDer Bescheid gilt ab sofort.\nMustermann Erika 15.01.2027",
+      ),
+    ).toEqual([
+      ["name", "Mustermann"],
+      ["name", "Paul"],
+      ["birthDate", "21.02.2010"],
+      ["name", "Mustermann"],
+    ]);
+  });
+
+  test("keeps the date of a line with other words in it", () => {
+    expect(
+      foundAfter(
+        BLOCK,
+        "Geburtsdatum: siehe Anlage\nHerr Mustermann, Antrag vom 01.10.2026",
+      ),
+    ).toEqual([["name", "Mustermann"]]);
+  });
+
+  test("reads first names after a form or a relation word", () => {
+    expect(
+      foundAfter(
+        BLOCK,
+        "Ihr Sohn Paul Mustermann und Frau Dr. Erika Mustermann. Paul, Erika",
+      ),
+    ).toEqual([
+      ["name", "Paul Mustermann"],
+      ["name", "Erika Mustermann"],
+      ["name", "Paul"],
+      ["name", "Erika"],
+    ]);
+  });
+
+  test("does not take a noun or a relation word for a first name", () => {
+    expect(
+      foundAfter(
+        BLOCK,
+        "die Bedarfsgemeinschaft Mustermann, Ihr Sohn Mustermann, Frau und Herr Mustermann",
+      ),
+    ).toEqual([
+      ["name", "Mustermann"],
+      ["name", "Mustermann"],
+      ["name", "Mustermann"],
+    ]);
+  });
+});
+
 describe("name and address variants in the letter", () => {
   test("ignores case, word order and soft hyphens", () => {
     expect(foundAfter(BLOCK, "MUSTERMANN, MAX und Muster­mann")).toEqual([
@@ -681,5 +831,64 @@ describe("a letter with a joined address block and no name in the salutation", (
     ]) {
       expect(redacted).toContain(value);
     }
+  });
+});
+
+describe("a recognised letter with joined columns and a household table", () => {
+  const letter = [
+    "Stadt Beispielhausen · Wohngeldstelle · Rathausplatz 1 · 54320 Beispielhausen",
+    "Herrn Sachgebiet 23",
+    "Tomasz Kowalski » Auskunft erteilt: Herr Lehmann",
+    "Am Kirchberg 12a Zimmer 2.14",
+    "54321 Beispielhausen Datum 15.01.2027",
+    "Wohngeldbescheid",
+    "Sehr geehrter Herr Kowalski,",
+    "Ihnen wird für die Zeit vom 01.02.2027 bis 31.01.2028 Wohngeld bewilligt:",
+    "01.02.2027 – 31.07.2027 monatlich 212,00 €",
+    "~ 01.08.2027 – 31.01.2028 monatlich 198,00 €",
+    "Berücksichtigt wurden folgende Haushaltsmitglieder:",
+    "Name, Vorname, geb. am",
+    "Kowalski, Tomasz, 04.03.1979",
+    "| Kowalski Marta 19.10.1981",
+    "Kowalski Zofia Maria 02.06.2015",
+    "Für Ihre Tochter Zofia Kowalski reichen Sie bitte die Schulbescheinigung nach.",
+    "Gegen diesen Bescheid kann innerhalb eines Monats Widerspruch erhoben werden.",
+  ].join("\n");
+  const { text: redacted, originals } = redact(letter, findSensitive(letter));
+
+  test("removes the names, the address and the birth dates", () => {
+    for (const value of [
+      "Tomasz",
+      "Kowalski",
+      "Marta",
+      "Zofia",
+      "Maria",
+      "Am Kirchberg 12a",
+      "54321 Beispielhausen",
+      "04.03.1979",
+      "19.10.1981",
+      "02.06.2015",
+    ]) {
+      expect(redacted).not.toContain(value);
+    }
+  });
+
+  test("keeps the letter date, the periods, the amounts and the deadline", () => {
+    for (const value of [
+      "Stadt Beispielhausen · Wohngeldstelle",
+      "Datum 15.01.2027",
+      "vom 01.02.2027 bis 31.01.2028",
+      "01.02.2027 – 31.07.2027 monatlich 212,00 €",
+      "01.08.2027 – 31.01.2028 monatlich 198,00 €",
+      "Name, Vorname, geb. am",
+      "Ihre Tochter [NAME_",
+      "innerhalb eines Monats",
+    ]) {
+      expect(redacted).toContain(value);
+    }
+  });
+
+  test("restores the original letter from the redacted text", () => {
+    expect(restore(redacted, originals)).toBe(letter);
   });
 });
