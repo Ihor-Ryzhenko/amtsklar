@@ -441,6 +441,7 @@ describe("relatives with the recipient's surname", () => {
   test("redacts first names and birth dates in a household table", () => {
     const table = [
       "Name, Vorname, geb. am",
+      "",
       "Mustermann Erika 07.08.1981",
       "~ Mustermann Paul 21.02.2010",
       "| Mustermann, Lena Marie 30.09.2013",
@@ -468,6 +469,38 @@ describe("relatives with the recipient's surname", () => {
   // Without the header, the date may be the letter date joined to the name line.
   test("leaves rows alone without a birth date header", () => {
     expect(foundAfter(BLOCK, "Mustermann Erika 07.08.1981")).toEqual([
+      ["name", "Mustermann"],
+    ]);
+  });
+
+  test("does not take a sentence that mentions a birth for a header", () => {
+    expect(
+      foundAfter(
+        BLOCK,
+        "Bitte reichen Sie die Urkunde nach, falls Ihr Kind im Ausland geboren ist.\nMustermann Erika 15.01.2027",
+      ),
+    ).toEqual([["name", "Mustermann"]]);
+    expect(
+      foundAfter(
+        BLOCK,
+        "Ihre Tochter, geb. 03.04.2015\nMustermann Erika 15.01.2027",
+      ),
+    ).toEqual([
+      ["birthDate", "03.04.2015"],
+      ["name", "Mustermann"],
+    ]);
+  });
+
+  test("ends the table at the first line that is no row", () => {
+    expect(
+      foundAfter(
+        BLOCK,
+        "Name, Vorname, geb. am\nMustermann Paul 21.02.2010\nDer Bescheid gilt ab sofort.\nMustermann Erika 15.01.2027",
+      ),
+    ).toEqual([
+      ["name", "Mustermann"],
+      ["name", "Paul"],
+      ["birthDate", "21.02.2010"],
       ["name", "Mustermann"],
     ]);
   });

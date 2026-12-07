@@ -529,13 +529,15 @@ const ROW_DATE = new RegExp(
   String.raw`${NOT_WORD_BEFORE}${DATE}${SPACE}*$`,
   "u",
 );
-// Rows count only below a header that names birth dates. Elsewhere a line with a surname
-// and a date may be the name line with the letter date joined to it, or a noun before
-// the surname: "Bedarfsgemeinschaft Muster".
+// Rows count only right below a table header that names birth dates ("Name, Vorname,
+// geb. am"). Elsewhere a line with a surname and a date may be the name line with the
+// letter date joined to it, or a noun before the surname: "Bedarfsgemeinschaft Muster".
 const BIRTH_KEYWORD = new RegExp(
   String.raw`${NOT_WORD_BEFORE}(?:geb\.|geboren|Geburtsdatum|Geb\.-?Datum)`,
   "iu",
 );
+// A header is short and has no digits; a sentence that mentions a birth is not one.
+const MAX_HEADER_WORDS = 6;
 // A surname such as "Mai" would otherwise redact "1. Mai 2026", which may be the deadline.
 const CALENDAR_WORDS: ReadonlySet<string> = new Set(
   [
@@ -925,12 +927,15 @@ function findRelatives(
   if (patterns.length === 0) return { profiles, birthDates };
   const surnameOf = (word: string) =>
     patterns.find((pattern) => pattern.exact.test(word))?.surname;
-  const birthKeyword = BIRTH_KEYWORD.exec(text)?.index ?? text.length;
-
-  for (const line of text.matchAll(/[^\n]+/g)) {
-    if (line.index <= birthKeyword) continue;
-    const row = parseRelativeRow(line[0], surnameOf);
-    if (row === undefined) continue;
+  // A table runs from its header to the first line that is no row; blank lines are kept.
+  let inTable = false;
+  for (const line of text.matchAll(/[^\n]*/g)) {
+    if (line[0].trim() === "") continue;
+    const row = inTable ? parseRelativeRow(line[0], surnameOf) : undefined;
+    if (row === undefined) {
+      inTable = isBirthTableHeader(line[0]);
+      continue;
+    }
     if (row.firstNames.length > 0) {
       addPerson(row.firstNames.join(" "), row.surname);
     }
@@ -990,6 +995,14 @@ function parseRelativeRow(
     return undefined;
   }
   return { surname, firstNames, date };
+}
+
+function isBirthTableHeader(line: string): boolean {
+  return (
+    BIRTH_KEYWORD.test(line) &&
+    !/\d/.test(line) &&
+    line.trim().split(/\s+/).length <= MAX_HEADER_WORDS
+  );
 }
 
 function isFirstNameWord(word: string): boolean {
