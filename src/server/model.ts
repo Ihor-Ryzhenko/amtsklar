@@ -1,10 +1,10 @@
 import "server-only";
 
 /**
- * The only place that talks to the model (SPEC §8). Requests go through OpenRouter and
- * may only reach endpoints that keep no data (§5): `data_collection: "deny"` and
- * `zdr: true`. `require_parameters: true` keeps them off endpoints without structured
- * output, where the schema would be silently ignored.
+ * The only place that talks to the model. Requests go through OpenRouter and may only
+ * reach endpoints that keep no data: `data_collection: "deny"` and `zdr: true`.
+ * `require_parameters: true` keeps them off endpoints without structured output, where
+ * the schema would be silently ignored.
  */
 
 const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";

@@ -1,15 +1,15 @@
 import * as z from "zod";
 
 /**
- * Fields the model extracts from one letter (SPEC §4.2). The same schema is sent to the
- * model as a JSON Schema and checks its answer: strict mode is a hint on some providers.
+ * Fields the model extracts from one letter. The same schema is sent to the model as a
+ * JSON Schema and checks its answer: strict mode is a hint on some providers.
  *
  * Every field carries an exact quote from the letter, so the result screen can find and
- * highlight it (§4.4). Fields the letter does not have are `null`, not missing: strict
- * mode needs every property listed as required.
+ * highlight it. Fields the letter does not have are `null`, not missing: strict mode
+ * needs every property listed as required.
  */
 
-/** Letter kinds from SPEC §2. */
+/** Kinds of letters the app tells apart. */
 export const LETTER_TYPES = [
   "jobcenter",
   "immigration_office",

@@ -14,8 +14,8 @@ const MAX_BODY_BYTES = MAX_LETTER_LENGTH * 6 + 1_024;
 const requestSchema = z.object({ text: z.string() });
 
 /**
- * Takes the redacted text of one letter and returns its fields (SPEC §4). The server
- * keeps no letter text: the log line has only time, status and token counts (§5).
+ * Takes the redacted text of one letter and returns its fields. The server keeps no
+ * letter text: the log line has only time, status and token counts.
  */
 export async function POST(request: Request): Promise<Response> {
   const started = Date.now();
