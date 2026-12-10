@@ -34,12 +34,25 @@ export interface ExtractResult {
 export async function extractFields(letter: string): Promise<ExtractResult> {
   const { content, usage } = await callModel({
     system: SYSTEM_PROMPT,
-    // A letter cannot close the tag early and continue as instructions.
-    user: `<letter>\n${letter.replace(/<\/?letter\s*>/gi, "")}\n</letter>`,
+    user: `<letter>\n${withoutLetterTags(letter)}\n</letter>`,
     schemaName: SCHEMA_NAME,
     schema: extractionJsonSchema(),
   });
 
   const parsed = extractionSchema.safeParse(content);
   return { extraction: parsed.success ? parsed.data : null, usage };
+}
+
+/**
+ * Removes `<letter>` tags so a letter cannot close its tag early and continue as
+ * instructions. Repeats until nothing changes: one pass turns `</let</letter>ter>` into
+ * `</letter>`.
+ */
+function withoutLetterTags(letter: string): string {
+  let text = letter;
+  for (;;) {
+    const next = text.replace(/<\/?letter\s*>/gi, "");
+    if (next === text) return text;
+    text = next;
+  }
 }
