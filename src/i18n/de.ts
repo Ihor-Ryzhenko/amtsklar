@@ -1,4 +1,7 @@
+import type { Extraction } from "@/lib/extraction/schema";
 import type { SensitiveKind } from "@/lib/redaction";
+
+type LetterType = NonNullable<Extraction["letterType"]>;
 
 // Interface strings. German is the default and, for now, the only interface language.
 export const de = {
@@ -11,10 +14,50 @@ export const de = {
   },
   letterFlow: {
     toPreview: "Weiter zur Vorschau",
-    confirmedHeading: "Bestätigt",
-    confirmedHint:
-      "Die Auswertung ist noch nicht verfügbar. Gesendet wird dann genau dieser Text:",
-    backToPreview: "Zurück zur Vorschau",
+  },
+  letterResult: {
+    heading: "Auswertung",
+    sending: "Der Brief wird ausgewertet. Das kann bis zu einer Minute dauern.",
+    done: "Die Auswertung ist fertig.",
+    notOfficial:
+      "Der Text sieht nicht wie ein Brief einer Behörde, einer Krankenkasse oder des Beitragsservice aus. Er wurde deshalb nicht ausgewertet.",
+    errors: {
+      network:
+        "Der Server ist nicht erreichbar. Prüfen Sie die Internetverbindung und versuchen Sie es erneut.",
+      timeout:
+        "Die Auswertung hat zu lange gedauert. Bitte versuchen Sie es erneut.",
+      model_failed:
+        "Die Auswertung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+      bad_request:
+        "Die Auswertung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+      not_configured:
+        "Die Auswertung ist gerade nicht verfügbar. Bitte versuchen Sie es später erneut.",
+      too_long: (max: string) =>
+        `Mit den Platzhaltern ist der Text länger als ${max} Zeichen. Bitte kürzen Sie ihn.`,
+    },
+    retry: "Erneut versuchen",
+    back: "Zurück zur Vorschau",
+    fields: {
+      sender: "Absender",
+      letterType: "Art des Briefs",
+      action: "Was Sie tun sollen",
+      amount: "Betrag",
+      consequences: "Wenn Sie die Frist versäumen",
+      letterDate: "Datum des Briefs",
+      events: "Fristen und Termine",
+    },
+    notStated: "Im Brief nicht genannt",
+    noEvents: "Keine Fristen oder Termine gefunden.",
+    time: (time: string) => `${time} Uhr`,
+    letterTypes: {
+      jobcenter: "Jobcenter oder Agentur für Arbeit",
+      immigration_office: "Ausländerbehörde",
+      tax_office: "Finanzamt",
+      health_insurance: "Krankenkasse",
+      broadcasting_fee: "Rundfunkbeitrag",
+      city_services: "Stadt oder Gemeinde",
+      other_official: "Sonstige Behörde",
+    } satisfies Record<LetterType, string>,
   },
   letterPreview: {
     heading: "Vorschau",
