@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Extraction } from "@/lib/extraction/schema";
 import { LetterFlow } from "./letter-flow";
 
 // Invented letter. Every value in PERSONAL must be gone from what is sent.
@@ -35,9 +36,66 @@ function click(name: string | RegExp) {
   fireEvent.click(screen.getByRole("button", { name }));
 }
 
+// Recorded the way the model answers: with the placeholders of the text it was sent.
+const EXTRACTION: Extraction = {
+  official: true,
+  sender: {
+    value: "Jobcenter Musterstadt",
+    quote: "Jobcenter Musterstadt · Postfach 10 20 30",
+  },
+  letterType: "jobcenter",
+  action: {
+    value:
+      "Kontoauszüge zu [IBAN_1] und die Geburtsurkunde von [HIDDEN_1] einreichen.",
+    quote: "bitte reichen Sie die Kontoauszüge zu [IBAN_1] und die",
+  },
+  amount: null,
+  consequences: null,
+  letterDate: null,
+  events: [
+    {
+      kind: "Frist",
+      what: "Unterlagen einreichen",
+      quote: "bis zum 15.12.2026",
+      date: "2026-12-15",
+      time: null,
+    },
+  ],
+};
+
+const fetchMock = vi.fn<typeof fetch>();
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockImplementation(() =>
+    Promise.resolve(Response.json({ status: "ok", extraction: EXTRACTION })),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  fetchMock.mockReset();
+});
+
+/** The letter text of the last request to the server. */
 function sentText(): string {
-  const heading = screen.getByRole("heading", { name: "Bestätigt" });
-  return heading.parentElement?.querySelector("pre")?.textContent ?? "";
+  const init = fetchMock.mock.lastCall?.[1];
+  if (typeof init?.body !== "string") throw new Error("nothing was sent");
+  return (JSON.parse(init.body) as { text: string }).text;
+}
+
+/** A request that stays open until the test aborts it. */
+function waitForever(): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    const signal = fetchMock.mock.lastCall?.[1]?.signal;
+    signal?.addEventListener("abort", () => {
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  });
+}
+
+function status(): string {
+  return screen.getByRole("status").textContent;
 }
 
 describe("LetterFlow", () => {
@@ -118,11 +176,128 @@ describe("LetterFlow", () => {
     expect(sentText()).toContain("Geburtsurkunde von Lukas");
   });
 
-  test("returns from the confirmation to the preview", () => {
+  test("shows the fields with the hidden values filled back in", async () => {
+    render(<LetterFlow />);
+    enterLetter(LETTER);
+    click("Weiter zur Vorschau");
+    fireEvent.click(screen.getByText("Lukas", { selector: "[data-word]" }));
+    click("Bestätigen und senden");
+
+    expect(sentText()).toContain("Kontoauszüge zu [IBAN_1] und die");
+    expect(
+      await screen.findByText(
+        "Kontoauszüge zu DE89 3704 0044 0532 0130 00 und die Geburtsurkunde von Lukas einreichen.",
+      ),
+    ).toBeDefined();
+    expect(status()).toBe("Die Auswertung ist fertig.");
+    expect(
+      screen.getByText("Frist: Unterlagen einreichen – 15.12.2026"),
+    ).toBeDefined();
+  });
+
+  test("says the letter is being read while the answer is on its way", () => {
+    fetchMock.mockImplementation(waitForever);
     render(<LetterFlow />);
     enterLetter(LETTER);
     click("Weiter zur Vorschau");
     click("Bestätigen und senden");
+
+    expect(screen.getByRole("heading", { name: "Auswertung" })).toBe(
+      document.activeElement,
+    );
+    expect(status()).toMatch(/wird ausgewertet/);
+  });
+
+  test("cancels the request when the user goes back while waiting", () => {
+    fetchMock.mockImplementation(waitForever);
+    render(<LetterFlow />);
+    enterLetter(LETTER);
+    click("Weiter zur Vorschau");
+    click("Bestätigen und senden");
+
+    click("Zurück zur Vorschau");
+
+    expect(fetchMock.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
+    expect(screen.getByRole("heading", { name: "Vorschau" })).toBeDefined();
+  });
+
+  test("ignores a late answer to a request the user left", async () => {
+    let answerLeft: (response: Response) => void = () => undefined;
+    fetchMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerLeft = resolve;
+          }),
+      )
+      .mockImplementationOnce(waitForever);
+    render(<LetterFlow />);
+    enterLetter(LETTER);
+    click("Weiter zur Vorschau");
+    click("Bestätigen und senden");
+    click("Zurück zur Vorschau");
+    click("Bestätigen und senden");
+
+    answerLeft(Response.json({ status: "not_official" }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(status()).toMatch(/wird ausgewertet/);
+  });
+
+  test.each([
+    [{ status: "error", error: "timeout" }, /zu lange gedauert/],
+    [{ status: "error", error: "model_failed" }, /fehlgeschlagen/],
+    [{ status: "error", error: "not_configured" }, /nicht verfügbar/],
+  ])("shows %j and sends the same text again", async (body, text) => {
+    fetchMock.mockImplementationOnce(() =>
+      Promise.resolve(Response.json(body, { status: 502 })),
+    );
+    render(<LetterFlow />);
+    enterLetter(LETTER);
+    click("Weiter zur Vorschau");
+    click("Bestätigen und senden");
+    const first = sentText();
+
+    expect(await screen.findByText(text)).toBeDefined();
+    click("Erneut versuchen");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sentText()).toBe(first);
+    expect(await screen.findByText("Die Auswertung ist fertig.")).toBeDefined();
+  });
+
+  test("tells the user when the server cannot be reached", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    render(<LetterFlow />);
+    enterLetter(LETTER);
+    click("Weiter zur Vorschau");
+    click("Bestätigen und senden");
+
+    expect(await screen.findByText(/nicht erreichbar/)).toBeDefined();
+  });
+
+  test("says when the text is not an official letter, without retrying", async () => {
+    fetchMock.mockImplementationOnce(() =>
+      Promise.resolve(Response.json({ status: "not_official" })),
+    );
+    render(<LetterFlow />);
+    enterLetter(LETTER);
+    click("Weiter zur Vorschau");
+    click("Bestätigen und senden");
+
+    expect(await screen.findByText(/nicht wie ein Brief/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Erneut versuchen" })).toBe(
+      null,
+    );
+    expect(screen.queryByText("Absender")).toBe(null);
+  });
+
+  test("returns from the result to the preview", async () => {
+    render(<LetterFlow />);
+    enterLetter(LETTER);
+    click("Weiter zur Vorschau");
+    click("Bestätigen und senden");
+    await screen.findByText("Die Auswertung ist fertig.");
 
     click("Zurück zur Vorschau");
 

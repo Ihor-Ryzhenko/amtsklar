@@ -3,7 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LetterInput } from "@/components/letter-input/letter-input";
 import { LetterPreview } from "@/components/letter-preview/letter-preview";
+import {
+  LetterResult,
+  type ResultState,
+} from "@/components/letter-result/letter-result";
 import { de } from "@/i18n/de";
+import { requestExtraction } from "@/lib/extraction/request";
+import { restoreExtraction } from "@/lib/extraction/restore";
 import { exceedsLetterLimit } from "@/lib/letter-text";
 import {
   applyChoices,
@@ -15,18 +21,19 @@ import {
 
 const strings = de.letterFlow;
 
-type Step = "input" | "preview" | "confirmed";
+type Step = "input" | "preview" | "result";
 
 /**
- * Input, preview and confirmation of one letter. Everything stays in page memory: there
- * is no storage yet, and a reload starts over.
+ * Input, preview and result of one letter. Everything stays in page memory: there is no
+ * storage yet, and a reload starts over.
  */
 export function LetterFlow() {
   const [text, setText] = useState("");
   const [step, setStep] = useState<Step>("input");
   const [hidden, setHidden] = useState<Choices["hidden"]>([]);
   const [revealed, setRevealed] = useState<Choices["revealed"]>([]);
-  const confirmedHeadingRef = useRef<HTMLHeadingElement>(null);
+  const [result, setResult] = useState<ResultState>({ status: "sending" });
+  const requestRef = useRef<AbortController | null>(null);
 
   // The rules run once the user leaves the input, not on every keystroke.
   const found = useMemo(
@@ -39,9 +46,40 @@ export function LetterFlow() {
   );
   const redaction = useMemo(() => redact(text, matches), [text, matches]);
 
-  useEffect(() => {
-    if (step === "confirmed") confirmedHeadingRef.current?.focus();
-  }, [step]);
+  // A request still on its way when the page goes away is not needed any more.
+  useEffect(() => () => requestRef.current?.abort(), []);
+
+  /** Sends exactly the text the preview showed and fills the answer back in. */
+  function send() {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const { text: sent, originals } = redaction;
+    setResult({ status: "sending" });
+    setStep("result");
+    requestExtraction(sent, controller.signal).then(
+      (outcome) => {
+        if (controller.signal.aborted) return;
+        setResult(
+          outcome.status === "ok"
+            ? {
+                status: "ok",
+                extraction: restoreExtraction(outcome.extraction, originals),
+              }
+            : outcome,
+        );
+      },
+      () => {
+        // Only an aborted request rejects; the user has already moved on.
+      },
+    );
+  }
+
+  function backToPreview() {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setStep("preview");
+  }
 
   if (step === "preview") {
     return (
@@ -69,37 +107,14 @@ export function LetterFlow() {
         onBack={() => {
           setStep("input");
         }}
-        onConfirm={() => {
-          setStep("confirmed");
-        }}
+        onConfirm={send}
       />
     );
   }
 
-  if (step === "confirmed") {
+  if (step === "result") {
     return (
-      <section className="flex w-full flex-col gap-4">
-        <h2
-          ref={confirmedHeadingRef}
-          tabIndex={-1}
-          className="text-2xl font-semibold outline-none"
-        >
-          {strings.confirmedHeading}
-        </h2>
-        <p className="text-sm text-neutral-600">{strings.confirmedHint}</p>
-        <pre className="rounded-md border border-neutral-500 p-3 font-sans text-base break-words whitespace-pre-wrap">
-          {redaction.text}
-        </pre>
-        <button
-          type="button"
-          onClick={() => {
-            setStep("preview");
-          }}
-          className="self-start rounded-md border border-neutral-700 px-4 py-2"
-        >
-          {strings.backToPreview}
-        </button>
-      </section>
+      <LetterResult state={result} onRetry={send} onBack={backToPreview} />
     );
   }
 
