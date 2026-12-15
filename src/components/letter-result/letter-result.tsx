@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 import { de } from "@/i18n/de";
+import { deadlineOf, letterDateOf } from "@/lib/deadline";
 import type { ExtractOutcome } from "@/lib/extraction/request";
 import type { Extraction } from "@/lib/extraction/schema";
 import { MAX_LETTER_LENGTH } from "@/lib/letter-text";
@@ -83,6 +84,7 @@ function message(state: ResultState): string {
 
 function Fields({ extraction }: { extraction: Extraction }) {
   const { fields } = strings;
+  const letterDate = letterDateOf(extraction.letterDate);
   return (
     <dl className="flex flex-col gap-3">
       <Field label={fields.sender}>{extraction.sender?.value}</Field>
@@ -97,7 +99,7 @@ function Fields({ extraction }: { extraction: Extraction }) {
         {extraction.consequences?.value}
       </Field>
       <Field label={fields.letterDate}>
-        {extraction.letterDate && germanDate(extraction.letterDate.value)}
+        {letterDate && germanDate(letterDate)}
       </Field>
       <Field label={fields.events}>
         {extraction.events.length === 0 ? (
@@ -106,7 +108,7 @@ function Fields({ extraction }: { extraction: Extraction }) {
           <ul className="flex list-disc flex-col gap-1 pl-5">
             {extraction.events.map((event, index) => (
               <li key={index}>
-                {`${event.kind}: ${event.what} – ${when(event)}`}
+                {`${event.kind}: ${event.what} – ${when(event, letterDate)}`}
               </li>
             ))}
           </ul>
@@ -126,13 +128,23 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The date and time as the letter names them. A period such as "innerhalb von zwei
- * Wochen" has no date yet and is shown as written.
+ * The date the letter names, or the date computed from a period with that period next to
+ * it. A wording the code cannot read is shown as written.
  */
-function when(event: Extraction["events"][number]): string {
-  if (event.date === null) return `„${event.quote}“`;
-  const date = germanDate(event.date);
-  return event.time === null ? date : `${date}, ${strings.time(event.time)}`;
+function when(
+  event: Extraction["events"][number],
+  letterDate: string | null,
+): string {
+  const deadline = deadlineOf(event, letterDate);
+  if (deadline.kind === "unknown") return `„${event.quote}“`;
+  const date = germanDate(deadline.date);
+  const day = event.kind === "Frist" ? strings.by(date) : strings.on(date);
+  const time = event.time === null ? "" : `, ${strings.time(event.time)}`;
+  const estimated =
+    deadline.kind === "estimate"
+      ? ` (${strings.estimated(deadline.phrase)})`
+      : "";
+  return `${day}${time}${estimated}`;
 }
 
 /** 2026-12-15 → 15.12.2026, without a Date object and its time zone. */
