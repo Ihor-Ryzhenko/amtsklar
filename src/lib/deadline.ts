@@ -73,7 +73,9 @@ export function deadlineOf(
   if (named !== null) return { kind: "named", date: named };
 
   const period = PERIOD.exec(event.quote);
-  if (period !== null && letterDate !== null) {
+  if (period !== null) {
+    // A date the model put next to a period was computed, not read: never show it.
+    if (letterDate === null) return { kind: "unknown" };
     const count = NUMBER_WORDS[period[1].toLowerCase()] ?? Number(period[1]);
     const unit = period[2].toLowerCase();
     const date =

@@ -142,6 +142,12 @@ describe("deadlineOf, dates named in the quote", () => {
     });
   });
 
+  test("ignores the model's date next to a period it cannot count", () => {
+    expect(
+      deadlineOf({ quote: "binnen zwei Wochen", date: "2027-02-20" }, null),
+    ).toEqual({ kind: "unknown" });
+  });
+
   test("falls back to the model's date when the quote names none", () => {
     expect(
       deadlineOf({ quote: "Rückmeldung", date: "2027-02-20" }, null),
