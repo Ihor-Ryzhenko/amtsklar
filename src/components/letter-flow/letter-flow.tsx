@@ -114,7 +114,12 @@ export function LetterFlow() {
 
   if (step === "result") {
     return (
-      <LetterResult state={result} onRetry={send} onBack={backToPreview} />
+      <LetterResult
+        letter={text}
+        state={result}
+        onRetry={send}
+        onBack={backToPreview}
+      />
     );
   }
 
