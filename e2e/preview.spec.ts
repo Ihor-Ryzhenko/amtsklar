@@ -116,4 +116,25 @@ test("a letter goes from input through the preview to its fields", async ({
   await expect(
     page.getByText("Frist: Unterlagen einreichen – bis 15.12.2026"),
   ).toBeVisible();
+
+  // Every quote stands in the letter, so each field links to its marked place. The
+  // deadline quote lies inside the action quote, so that passage is cut in three.
+  await expect(page.getByText(/nicht geprüft/)).toHaveCount(0);
+  await expect(page.locator("mark")).toHaveText([
+    "Jobcenter Musterstadt",
+    "Geburtsurkunde von Lukas ",
+    "bis zum 15.12.2026",
+    " ein",
+  ]);
+  await page.getByRole("link", { name: "Stelle im Brief" }).first().click();
+  await expect(page).toHaveURL(/#quote-sender$/);
+  await expect(
+    page.getByText("keine Rechtsberatung", { exact: false }),
+  ).toBeVisible();
+  const overflowAfter = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  expect(overflowAfter).toBeLessThanOrEqual(0);
 });

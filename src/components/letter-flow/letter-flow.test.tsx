@@ -190,6 +190,11 @@ describe("LetterFlow", () => {
       ),
     ).toBeDefined();
     expect(status()).toBe("Die Auswertung ist fertig.");
+    // Quotes come back with the real values and are found in the letter as entered.
+    expect(screen.queryByText(/nicht geprüft/)).toBe(null);
+    expect(
+      screen.getAllByRole("link", { name: "Stelle im Brief" }),
+    ).toHaveLength(3);
     expect(
       screen.getByText("Frist: Unterlagen einreichen – bis 15.12.2026"),
     ).toBeDefined();

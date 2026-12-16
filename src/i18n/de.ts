@@ -47,6 +47,15 @@ export const de = {
       events: "Fristen und Termine",
     },
     notStated: "Im Brief nicht genannt",
+    quoteLink: "Stelle im Brief",
+    notChecked: "nicht geprüft",
+    quoteMissing: "Diese Stelle steht so nicht im Brief.",
+    amountMissing: "Dieser Betrag steht so nicht an dieser Stelle im Brief.",
+    disclaimer:
+      "Amtsklar erklärt den Brief, ersetzt aber keine Rechtsberatung.",
+    letterHeading: "Ihr Brief",
+    letterHint:
+      "Markiert sind die Stellen, auf die sich die Auswertung stützt. Der Brief bleibt auf diesem Gerät.",
     noEvents: "Keine Fristen oder Termine gefunden.",
     by: (date: string) => `bis ${date}`,
     on: (date: string) => `am ${date}`,
