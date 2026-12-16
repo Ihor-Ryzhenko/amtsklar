@@ -213,6 +213,18 @@ describe("letterDateOf", () => {
     expect(letterDateOf({ value: "2027-02-03", quote: "03.02." })).toBe(
       "2027-02-03",
     );
+    expect(
+      letterDateOf({
+        value: "2027-02-03",
+        quote: "Ihr Zeichen vom 01.01.2027, Datum: 04.02.2027",
+      }),
+    ).toBe("2027-02-04");
+    expect(
+      letterDateOf({
+        value: "2027-02-03",
+        quote: "Ihr Zeichen vom 01.01.2027",
+      }),
+    ).toBe("2027-02-03");
     expect(letterDateOf(null)).toBe(null);
   });
 });

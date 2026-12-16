@@ -108,7 +108,9 @@ export function letterDateOf(
   field: { value: string; quote: string } | null,
 ): string | null {
   if (field === null) return null;
-  return datesIn(field.quote, null).at(0)?.date ?? field.value;
+  // "Ihr Zeichen vom 01.01.2027, Datum: 03.02.2027": the earlier date is not the letter's.
+  const own = datesIn(field.quote, null).find((date) => date.role !== "past");
+  return own?.date ?? field.value;
 }
 
 interface QuotedDate {
