@@ -30,7 +30,9 @@ const MONTHS = [
   "dez",
 ];
 const MONTH_NAME = String.raw`(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember|jan|feb|mär|mar|apr|jun|jul|aug|sept?|okt|nov|dez)(?!\p{L})\.?`;
-const NUMERIC_DATE = String.raw`(\d{1,2})\.\s?(\d{1,2})\.(?:\s?(\d{4}|\d{2})(?!\d))?`;
+// The year follows the month directly; only a four-digit year may come after a space, so
+// "am 20.02. 09:30 Uhr" is a date without a year, not 2009.
+const NUMERIC_DATE = String.raw`(\d{1,2})\.\s?(\d{1,2})\.(?:(?:\s(?=\d{4}(?![\d:])))?(\d{4}|\d{2})(?![\d:]))?`;
 const WORDED_DATE = String.raw`(\d{1,2})\.\s?${MONTH_NAME}(?:\s(\d{4})(?!\d))?`;
 const DATE = new RegExp(
   String.raw`(?<![\d.])(?:${NUMERIC_DATE}|${WORDED_DATE})`,

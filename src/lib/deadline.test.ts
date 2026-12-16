@@ -111,6 +111,25 @@ describe("deadlineOf, dates named in the quote", () => {
     });
   });
 
+  test("does not read a time or a number after a date as its year", () => {
+    expect(estimate("am 20.02. 09:30 Uhr")).toEqual({
+      kind: "named",
+      date: "2027-02-20",
+    });
+    expect(estimate("am 20.02.09:30 Uhr")).toEqual({
+      kind: "named",
+      date: "2027-02-20",
+    });
+    expect(estimate("bis 15.03. 14 Tage nach Erhalt")).toEqual({
+      kind: "named",
+      date: "2027-03-15",
+    });
+    expect(estimate("am 20.02. 2027 um 9:30 Uhr")).toEqual({
+      kind: "named",
+      date: "2027-02-20",
+    });
+  });
+
   test("prefers the date after 'bis' over the date of an earlier letter", () => {
     expect(
       estimate("zu Ihrem Antrag vom 12.01.2027 bitte bis zum 01.03.2027"),
