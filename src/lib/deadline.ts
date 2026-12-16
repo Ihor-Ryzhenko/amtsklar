@@ -36,9 +36,15 @@ const DATE = new RegExp(
   String.raw`(?<![\d.])(?:${NUMERIC_DATE}|${WORDED_DATE})`,
   "giu",
 );
-// Words that put a date in charge of the deadline, as opposed to "Ihr Antrag vom …".
-const DEADLINE_MARKER =
-  /(?:\bbis|\bspätestens|\bam|\bzum|\bvor dem)(?:\s+(?:zum|spätestens|einschließlich|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag),?)*\s+$/i;
+// Words between a marker and its date: "bis spätestens Freitag, den 15.12.", "seit dem".
+const FILLER = String.raw`(?:\s+(?:zum|am|spätestens|einschließlich|den|dem|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag),?)*\s+$`;
+// A date after these words is the deadline and wins over a period in the same quote.
+const DEADLINE_MARKER = new RegExp(
+  String.raw`(?:\bbis|\bspätestens|\bvor\s+dem)${FILLER}`,
+  "iu",
+);
+// A date after these words lies in the past ("Ihr Antrag vom …") and is never a deadline.
+const PAST_MARKER = new RegExp(String.raw`\b(?:vom|seit)${FILLER}`, "iu");
 
 const NUMBER_WORDS: Readonly<Record<string, number>> = {
   ein: 1,
@@ -69,8 +75,9 @@ export function deadlineOf(
   event: { quote: string; date: string | null },
   letterDate: string | null,
 ): Deadline {
-  const named = namedDate(event.quote, letterDate);
-  if (named !== null) return { kind: "named", date: named };
+  const dates = datesIn(event.quote, letterDate);
+  const deadline = dates.find((date) => date.role === "deadline");
+  if (deadline) return { kind: "named", date: deadline.date };
 
   const period = PERIOD.exec(event.quote);
   if (period !== null) {
@@ -85,6 +92,10 @@ export function deadlineOf(
     return { kind: "estimate", date, phrase: period[0] };
   }
 
+  // A plain date such as the day of an appointment: "am 20.02.2027 um 9:30 Uhr".
+  const plain = dates.find((date) => date.role === "plain");
+  if (plain) return { kind: "named", date: plain.date };
+
   // The quote names neither, e.g. it was cut short: the model's date is all there is.
   return event.date === null
     ? { kind: "unknown" }
@@ -96,23 +107,32 @@ export function letterDateOf(
   field: { value: string; quote: string } | null,
 ): string | null {
   if (field === null) return null;
-  return namedDate(field.quote, null) ?? field.value;
+  return datesIn(field.quote, null).at(0)?.date ?? field.value;
+}
+
+interface QuotedDate {
+  readonly date: string;
+  readonly role: "deadline" | "plain" | "past";
 }
 
 /**
- * The date the quote names. A date after "bis", "am" or "spätestens" wins over others,
- * such as the date of an earlier letter. A date without a year takes the first one on or
- * after the letter date.
+ * Every date the quote names, in order, with the role its preceding words give it. A date
+ * without a year takes the first one on or after the letter date.
  */
-function namedDate(quote: string, letterDate: string | null): string | null {
-  let first: string | null = null;
+function datesIn(quote: string, letterDate: string | null): QuotedDate[] {
+  const dates: QuotedDate[] = [];
   for (const match of quote.matchAll(DATE)) {
     const date = toIso(match, letterDate);
     if (date === null) continue;
-    if (DEADLINE_MARKER.test(quote.slice(0, match.index))) return date;
-    first ??= date;
+    const before = quote.slice(0, match.index);
+    const role = DEADLINE_MARKER.test(before)
+      ? "deadline"
+      : PAST_MARKER.test(before)
+        ? "past"
+        : "plain";
+    dates.push({ date, role });
   }
-  return first;
+  return dates;
 }
 
 function toIso(match: RegExpMatchArray, letterDate: string | null) {

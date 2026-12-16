@@ -117,6 +117,39 @@ describe("deadlineOf, dates named in the quote", () => {
     ).toEqual({ kind: "named", date: "2027-03-01" });
   });
 
+  test("takes a period over the date of an earlier application", () => {
+    expect(
+      estimate(
+        "Ihr Antrag vom 12.01.2027 – bitte innerhalb von zwei Wochen antworten",
+      ),
+    ).toEqual({
+      kind: "estimate",
+      date: "2027-02-17",
+      phrase: "innerhalb von zwei Wochen",
+    });
+  });
+
+  test("takes the 'bis' date over an earlier date after 'am'", () => {
+    expect(
+      estimate("Ihre Anfrage am 12.01.2027, bitte bis zum 01.03.2027"),
+    ).toEqual({ kind: "named", date: "2027-03-01" });
+  });
+
+  test("never takes a past date as the deadline", () => {
+    expect(estimate("Ihr Schreiben vom 12.01.2027")).toEqual({
+      kind: "unknown",
+    });
+    expect(
+      deadlineOf({ quote: "seit dem 01.01.2027", date: "2027-02-20" }, null),
+    ).toEqual({ kind: "named", date: "2027-02-20" });
+  });
+
+  test("reads 'bis Freitag, den …'", () => {
+    expect(
+      estimate("Antrag vom 12.01.2027, bis Freitag, den 26.02.2027"),
+    ).toEqual({ kind: "named", date: "2027-02-26" });
+  });
+
   test("takes a named date over a period", () => {
     expect(
       estimate("innerhalb von zwei Wochen, spätestens bis 10.02.2027"),
