@@ -34,10 +34,9 @@ const MONTH_NAME = String.raw`(januar|februar|märz|maerz|april|mai|juni|juli|au
 // "am 20.02. 09:30 Uhr" is a date without a year, not 2009.
 const NUMERIC_DATE = String.raw`(\d{1,2})\.\s?(\d{1,2})\.(?:(?:\s(?=\d{4}(?![\d:])))?(\d{4}|\d{2})(?![\d:]))?`;
 const WORDED_DATE = String.raw`(\d{1,2})\.\s?${MONTH_NAME}(?:\s(\d{4})(?!\d))?`;
-const DATE = new RegExp(
-  String.raw`(?<![\d.])(?:${NUMERIC_DATE}|${WORDED_DATE})`,
-  "giu",
-);
+const DATE_SOURCE = String.raw`(?<![\d.])(?:${NUMERIC_DATE}|${WORDED_DATE})`;
+const DATES = new RegExp(DATE_SOURCE, "giu");
+const DATE = new RegExp(DATE_SOURCE, "iu");
 // Words between a marker and its date: "bis spätestens Freitag, den 15.12.", "seit dem".
 const FILLER = String.raw`(?:\s+(?:zum|am|spätestens|einschließlich|den|dem|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag),?)*\s+$`;
 // A date after these words is the deadline and wins over a period in the same quote.
@@ -99,8 +98,10 @@ export function deadlineOf(
   if (plain) return { kind: "named", date: plain.date };
 
   // The quote names no date at all, e.g. it was cut short: the model's date is all there
-  // is. Next to a past date ("Ihr Schreiben vom …") the model's date cannot be trusted.
-  return event.date === null || dates.length > 0
+  // is. Next to any date in the quote, even a past one ("Ihr Schreiben vom …") or one the
+  // code cannot resolve ("31.02.", a day without a year and no letter date), the model's
+  // date cannot be trusted.
+  return event.date === null || DATE.test(event.quote)
     ? { kind: "unknown" }
     : { kind: "named", date: event.date };
 }
@@ -126,7 +127,7 @@ interface QuotedDate {
  */
 function datesIn(quote: string, letterDate: string | null): QuotedDate[] {
   const dates: QuotedDate[] = [];
-  for (const match of quote.matchAll(DATE)) {
+  for (const match of quote.matchAll(DATES)) {
     const date = toIso(match, letterDate);
     if (date === null) continue;
     const before = quote.slice(0, match.index);

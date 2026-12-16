@@ -200,6 +200,18 @@ describe("deadlineOf, dates named in the quote", () => {
     ).toEqual({ kind: "unknown" });
   });
 
+  test("ignores the model's date next to a date the code cannot resolve", () => {
+    expect(
+      deadlineOf(
+        { quote: "bis zum 31.02.2027", date: "2027-02-28" },
+        LETTER_DATE,
+      ),
+    ).toEqual({ kind: "unknown" });
+    expect(
+      deadlineOf({ quote: "bis zum 15.03.", date: "2027-03-15" }, null),
+    ).toEqual({ kind: "unknown" });
+  });
+
   test("falls back to the model's date when the quote names none", () => {
     expect(
       deadlineOf({ quote: "Rückmeldung", date: "2027-02-20" }, null),
