@@ -29,7 +29,7 @@ const MONTHS = [
   "nov",
   "dez",
 ];
-const MONTH_NAME = String.raw`(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember|jan|feb|mär|mar|apr|jun|jul|aug|sept?|okt|nov|dez)\.?`;
+const MONTH_NAME = String.raw`(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember|jan|feb|mär|mar|apr|jun|jul|aug|sept?|okt|nov|dez)(?!\p{L})\.?`;
 const NUMERIC_DATE = String.raw`(\d{1,2})\.\s?(\d{1,2})\.(?:\s?(\d{4}|\d{2})(?!\d))?`;
 const WORDED_DATE = String.raw`(\d{1,2})\.\s?${MONTH_NAME}(?:\s(\d{4})(?!\d))?`;
 const DATE = new RegExp(
@@ -96,8 +96,9 @@ export function deadlineOf(
   const plain = dates.find((date) => date.role === "plain");
   if (plain) return { kind: "named", date: plain.date };
 
-  // The quote names neither, e.g. it was cut short: the model's date is all there is.
-  return event.date === null
+  // The quote names no date at all, e.g. it was cut short: the model's date is all there
+  // is. Next to a past date ("Ihr Schreiben vom …") the model's date cannot be trusted.
+  return event.date === null || dates.length > 0
     ? { kind: "unknown" }
     : { kind: "named", date: event.date };
 }

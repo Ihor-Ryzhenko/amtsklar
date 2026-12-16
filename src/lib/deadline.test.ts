@@ -141,7 +141,7 @@ describe("deadlineOf, dates named in the quote", () => {
     });
     expect(
       deadlineOf({ quote: "seit dem 01.01.2027", date: "2027-02-20" }, null),
-    ).toEqual({ kind: "named", date: "2027-02-20" });
+    ).toEqual({ kind: "unknown" });
   });
 
   test("reads 'bis Freitag, den …'", () => {
@@ -185,6 +185,15 @@ describe("deadlineOf, dates named in the quote", () => {
     expect(
       deadlineOf({ quote: "Rückmeldung", date: "2027-02-20" }, null),
     ).toEqual({ kind: "named", date: "2027-02-20" });
+  });
+
+  test("does not read a word that starts like a month as a date", () => {
+    expect(estimate("bis zum 5. Marktplatz")).toEqual({ kind: "unknown" });
+    expect(estimate("am 3. Juniorpartner")).toEqual({ kind: "unknown" });
+    expect(estimate("bis zum 5. Mär. 2027")).toEqual({
+      kind: "named",
+      date: "2027-03-05",
+    });
   });
 
   test("skips dates that do not exist and amounts that look like dates", () => {
