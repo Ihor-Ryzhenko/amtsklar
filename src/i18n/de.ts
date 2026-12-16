@@ -48,7 +48,10 @@ export const de = {
     },
     notStated: "Im Brief nicht genannt",
     noEvents: "Keine Fristen oder Termine gefunden.",
+    by: (date: string) => `bis ${date}`,
+    on: (date: string) => `am ${date}`,
     time: (time: string) => `${time} Uhr`,
+    estimated: (phrase: string) => `geschätzt ab Briefdatum: „${phrase}“`,
     letterTypes: {
       jobcenter: "Jobcenter oder Agentur für Arbeit",
       immigration_office: "Ausländerbehörde",

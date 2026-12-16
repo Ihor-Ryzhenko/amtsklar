@@ -114,6 +114,6 @@ test("a letter goes from input through the preview to its fields", async ({
     page.getByText("Die Geburtsurkunde von Lukas einreichen."),
   ).toBeVisible();
   await expect(
-    page.getByText("Frist: Unterlagen einreichen – 15.12.2026"),
+    page.getByText("Frist: Unterlagen einreichen – bis 15.12.2026"),
   ).toBeVisible();
 });

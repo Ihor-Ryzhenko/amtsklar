@@ -191,7 +191,7 @@ describe("LetterFlow", () => {
     ).toBeDefined();
     expect(status()).toBe("Die Auswertung ist fertig.");
     expect(
-      screen.getByText("Frist: Unterlagen einreichen – 15.12.2026"),
+      screen.getByText("Frist: Unterlagen einreichen – bis 15.12.2026"),
     ).toBeDefined();
   });
 

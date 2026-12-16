@@ -70,10 +70,22 @@ describe("LetterResult", () => {
       screen.getByText("Fristen und Termine").nextElementSibling as HTMLElement,
     ).getAllByRole("listitem");
     expect(events.map((item) => item.textContent)).toEqual([
-      "Frist: Fragebogen zurückschicken – „innerhalb von drei Wochen“",
-      "Termin: Beratung in der Geschäftsstelle – 20.02.2027, 09:30 Uhr",
-      "Frist: Nachweis einreichen – 01.03.2027",
+      "Frist: Fragebogen zurückschicken – bis 24.02.2027 (geschätzt ab Briefdatum: „innerhalb von drei Wochen“)",
+      "Termin: Beratung in der Geschäftsstelle – am 20.02.2027, 09:30 Uhr",
+      "Frist: Nachweis einreichen – bis 01.03.2027",
     ]);
+  });
+
+  test("shows the wording when no date can be read from it", () => {
+    show({
+      status: "ok",
+      extraction: { ...EXTRACTION, letterDate: null },
+    });
+
+    expect(field("Datum des Briefs")).toBe("Im Brief nicht genannt");
+    expect(screen.getAllByRole("listitem")[0].textContent).toBe(
+      "Frist: Fragebogen zurückschicken – „innerhalb von drei Wochen“",
+    );
   });
 
   test("says so when the letter names no deadline or appointment", () => {
